@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ribar Rwanda | Phone and computer repair</title>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <a class="logo" href="#find">Ribar<span>Rwanda</span></a>
+    <nav>
+      <a href="#find">Find a technician</a>
+      <a href="#bookings">My bookings</a>
+      <a href="#tech">Account</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="find">
+      <div class="hero">
+        <h1>Broken phone or laptop? Find someone who can fix it.</h1>
+        <p>Compare prices, read reviews and book a repair.</p>
+        <div class="filters">
+          <input id="q" type="search" placeholder="Search name, area or problem" aria-label="Search">
+          <select id="device" aria-label="Device">
+            <option value="">All devices</option><option>Phone</option><option>Computer</option>
+          </select>
+          <select id="service" aria-label="Repair type"></select>
+          <select id="sort" aria-label="Sort by">
+            <option value="rating">Highest rated</option>
+            <option value="price">Lowest price</option>
+            <option value="exp">Most experienced</option>
+          </select>
+        </div>
+      </div>
+      <p id="count" class="wrap muted"></p>
+      <div id="list" class="wrap grid"></div>
+      <div id="compareBar" hidden></div>
+    </section>
+
+    <section id="bookings" class="wrap"></section>
+    <section id="tech" class="wrap"></section>
+  </main>
+
+  <dialog id="dlg">
+    <button class="close" data-a="close" aria-label="Close">✕</button>
+    <div id="dlgBody"></div>
+  </dialog>
+  <div id="toast" role="status"></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
