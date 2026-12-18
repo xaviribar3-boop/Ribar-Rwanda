@@ -36,6 +36,7 @@ async function load() {
   const admin = user ? (await sb.rpc('is_admin')).data === true : false;
   const payments = admin ? await get('payments') : [];
   db = {techs, reviews, bookings, messages, user, admin, payments};
+  setupAlerts();
 }
 
 /* Runs a database change and shows any problem */
@@ -171,6 +172,7 @@ function renderTech() {
   const msgs = db.messages.filter(m => m.tech === me.id).reverse();
   const next = (b, s, label, cls = '') => `<button class="${cls}" data-a="status" data-s="${s}" data-id="${b.id}">${label}</button>`;
   $('#tech').innerHTML = `${head(me)}${out}<button class="alt" data-a="delete">Delete technician profile</button>
+    ${'Notification' in window && Notification.permission === 'default' ? '<p><button data-a="notify">Turn on notifications</button></p>' : ''}
     <h2>Booking requests</h2>${jobs.map(b => `<div class="item"><div class="row"><b>${esc(b.name)}</b><span class="badge ${b.status}">${b.status}</span></div>
       <p>${esc(b.service)}, ${esc(b.model)}. ${esc(b.date)} at ${esc(b.time)}. ${money(b.price)}</p><p>${esc(b.problem)}</p>
       <div class="row"><a href="tel:+${phoneNum(b.phone)}">${esc(b.phone)}</a>
@@ -191,6 +193,54 @@ async function shrinkPhoto(file) {
     canvas.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 240, 240);
     return canvas.toDataURL('image/jpeg', 0.8);
   } finally { URL.revokeObjectURL(url); }
+}
+
+/* ---------- Notifications for technicians ---------- */
+let alertsFor = null, pushOn = false, pushChecked = false;
+const VAPID_PUBLIC = 'BCNmASjAeI7gtx8WAPLInlKnrGH_JsJtL8fy3UROTDsTRPNw5xj3g0ikbdgoCecy6EbWPKZ1gFx82yh55UC3suw';
+const keyBytes = b64 => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+
+/* Lets the technician's device receive notifications even when the website is closed */
+async function ensurePush() {
+  if (!('PushManager' in window) || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) ||
+      await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC)});
+    const j = sub.toJSON();
+    pushOn = await run(sb.rpc('register_push', {e: j.endpoint, p: j.keys.p256dh, a: j.keys.auth}));
+  } catch {}
+}
+async function stopPush() {
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (sub) { await sb.rpc('unregister_push', {e: sub.endpoint}); await sub.unsubscribe(); }
+  } catch {}
+  pushOn = pushChecked = false;
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+async function notify(title, body) {
+  toast(title);
+  if (!pushOn && 'Notification' in window && Notification.permission === 'granted') {
+    try { await (await navigator.serviceWorker.ready).showNotification(title, {body}); }
+    catch { try { new Notification(title, {body}); } catch {} }
+  }
+  await load();
+  if (!document.activeElement?.closest('form')) route();
+}
+
+function setupAlerts() {
+  const me = db.user && tech(db.user.id);
+  if (!me) { if (alertsFor) { sb.removeAllChannels(); alertsFor = null; } return; }
+  if (!pushChecked) { pushChecked = true; ensurePush(); }
+  if (alertsFor === me.id) return;
+  alertsFor = me.id;
+  const filter = `tech=eq.${me.id}`;
+  sb.channel('alerts')
+    .on('postgres_changes', {event: 'INSERT', schema: 'public', table: 'messages', filter}, p => notify('New message from ' + p.new.name, p.new.text.slice(0, 100)))
+    .on('postgres_changes', {event: 'INSERT', schema: 'public', table: 'bookings', filter}, p => notify('New booking request', `${p.new.name}: ${p.new.service}, ${p.new.date}`))
+    .subscribe();
 }
 
 /* ---------- Admin ---------- */
@@ -249,7 +299,8 @@ document.addEventListener('click', async e => {
     el.disabled = false;
   }
   if (['verify','hide','remove','unreview'].includes(a)) await adminAction(a, id);
-  if (a === 'logout') { await sb.auth.signOut(); await load(); route(); }
+  if (a === 'notify') { await Notification.requestPermission(); pushChecked = false; await ensurePush(); route(); }
+  if (a === 'logout') { await stopPush(); await sb.auth.signOut(); await load(); route(); }
   if (a === 'delete' && confirm('Delete your technician profile, its bookings, messages and reviews? This cannot be undone.')) {
     if (await run(sb.from('technicians').delete().eq('id', db.user.id))) { picked.delete(db.user.id); await load(); route(); toast('Profile deleted'); }
   }
