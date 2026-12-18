@@ -7,6 +7,14 @@ const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000
 
 /* ---------- Online database ---------- */
 const sb = supabase.createClient('https://ggrldzoumonkovhvsjjk.supabase.co', 'sb_publishable_exXAkjHLwZa3jXpAr5LuDw_MFPfAHZ4');
+const siteURL = location.origin + location.pathname;
+const linkError = new URLSearchParams(location.hash.slice(1)).get('error_description');
+let recovering = false;
+sb.auth.onAuthStateChange(event => {
+  if (event !== 'PASSWORD_RECOVERY') return;
+  recovering = true;
+  setTimeout(async () => { location.hash = 'tech'; await load(); route(); });
+});
 let db = {techs: [], bookings: [], messages: [], reviews: [], user: null};
 
 async function load() {
@@ -142,7 +150,13 @@ function renderTech() {
   if (!db.user) {
     $('#tech').innerHTML = `<h2>Sign in or create an account</h2><p>For customers and technicians.</p>
       <form id="loginForm"><input name="email" type="email" placeholder="Email" required><input name="password" type="password" minlength="8" placeholder="Password (8 or more characters)" required>
-      <div class="row"><button value="in">Sign in</button><button class="alt" value="up">Create account</button></div></form>`;
+      <div class="row"><button value="in">Sign in</button><button class="alt" value="up">Create account</button></div>
+      <button type="button" class="alt" data-a="forgot">Forgot password?</button></form>`;
+    return;
+  }
+  if (recovering) {
+    $('#tech').innerHTML = `<h2>Choose a new password</h2><form id="passwordForm">
+      <input name="password" type="password" minlength="8" placeholder="New password (8 or more characters)" autocomplete="new-password" required><button>Save password</button></form>`;
     return;
   }
   const out = `<p>${esc(db.user.email)} <button class="alt" data-a="logout">Sign out</button></p>`;
@@ -193,6 +207,13 @@ document.addEventListener('click', async e => {
   if (a === 'book') book(id);
   if (a === 'compare') compare();
   if (a === 'clear') { picked.clear(); renderList(); }
+  if (a === 'forgot') {
+    const email = $('#loginForm [name=email]');
+    if (!email.value || !email.checkValidity()) { email.focus(); return toast('Type your email first, then press Forgot password.'); }
+    el.disabled = true;
+    if (await run(sb.auth.resetPasswordForEmail(email.value, {redirectTo: siteURL}))) toast('If that email has an account, a reset link is on its way.');
+    el.disabled = false;
+  }
   if (a === 'logout') { await sb.auth.signOut(); await load(); route(); }
   if (a === 'delete' && confirm('Delete your technician profile, its bookings, messages and reviews? This cannot be undone.')) {
     if (await run(sb.from('technicians').delete().eq('id', db.user.id))) { picked.delete(db.user.id); await load(); route(); toast('Profile deleted'); }
@@ -220,8 +241,16 @@ document.addEventListener('submit', async e => {
 
   if (form.id === 'loginForm') {
     const creds = {email: f.email, password: f.password};
-    const ok = await run(e.submitter?.value === 'up' ? sb.auth.signUp(creds) : sb.auth.signInWithPassword(creds));
-    if (ok) { await load(); route(); }
+    const up = e.submitter?.value === 'up';
+    const {data, error} = up
+      ? await sb.auth.signUp({...creds, options: {emailRedirectTo: siteURL}})
+      : await sb.auth.signInWithPassword(creds);
+    if (error) toast(error.message);
+    else if (up && !data.session) { form.reset(); toast('Check your email and click the link to confirm your account.'); }
+    else { await load(); route(); }
+  }
+  if (form.id === 'passwordForm' && await run(sb.auth.updateUser({password: f.password}))) {
+    recovering = false; route(); toast('Password changed');
   }
   if (form.id === 'msgForm' && await run(sb.from('messages').insert({...f, tech: id}))) {
     form.reset(); toast('Message sent');
@@ -256,24 +285,4 @@ document.addEventListener('submit', async e => {
 $('#service').innerHTML = '<option value="">Any repair</option>' + SERVICES.map(s => `<option>${s}</option>`).join('');
 ['#q','#device','#service','#sort'].forEach(s => $(s).addEventListener('input', renderList));
 addEventListener('hashchange', async () => { route(); await load(); route(); });
-load().then(route);
-// Replace the site name everywhere on the page
-(function () {
-  const OLD = /fix\s?point/gi, NEW = 'Ribar Rwanda';
-  function rename(root) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    let node;
-    while ((node = walker.nextNode())) {
-      const v = node.nodeValue.replace(OLD, NEW);
-      if (v !== node.nodeValue) node.nodeValue = v;
-    }
-    document.title = document.title.replace(OLD, NEW);
-  }
-  function start() {
-    rename(document.body);
-    new MutationObserver(() => rename(document.body))
-      .observe(document.body, { childList: true, subtree: true });
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-  else start();
-})();
+load().then(() => { route(); if (linkError) toast(linkError); });
